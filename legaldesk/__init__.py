@@ -66,3 +66,27 @@ def create_app(data_dir=None):
     app.jinja_env.globals.update(csrf_token=csrf_token, is_active=is_active)
     app.jinja_env.filters["when"] = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%d %b %Y %H:%M UTC") if t else "—"
     return app
+
+
+def setup_needed():
+    """On hosts without a lasting disk, list required settings that are absent or too short."""
+    if os.environ.get("REQUIRE_DATABASE") != "1":
+        return []
+    needed = {"DATABASE_URL": 1, "SECRET_KEY": 32, "FILE_KEY": 32}
+    return [name for name, length in needed.items() if len(os.environ.get(name, "")) < length]
+
+
+def _setup_page(missing):
+    """A stand-in site that stores nothing, so no sign-up or document can be lost."""
+    app = Flask(__name__, static_folder=None)
+
+    @app.route("/", defaults={"path": ""}, methods=["GET", "POST"])
+    @app.route("/<path:path>", methods=["GET", "POST"])
+    def waiting(path):
+        return ("LegalDesk is deployed but setup is not finished.\n\nAdd or lengthen these settings, then redeploy: "
+                + ", ".join(missing) + "\nSee README.md, section 'Deploy on Vercel'.\n",
+                503, {"Content-Type": "text/plain; charset=utf-8"})
+    return app
+
+
+setup_needed.page = _setup_page
