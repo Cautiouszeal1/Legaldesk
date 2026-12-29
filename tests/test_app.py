@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import io
 import json
-import re
+import os
 import secrets
 import tempfile
 import time
@@ -36,6 +36,11 @@ def make_pdf(pages=2, rotate=0):
 class AppTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        if os.environ.get("DATABASE_URL"):  # same tests against PostgreSQL
+            from legaldesk import pg
+            con = pg.Connection(os.environ["DATABASE_URL"])
+            con.executescript("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+            con.close()
         self.app = create_app(self.tmp.name)
         self.app.testing = True
 
@@ -149,7 +154,6 @@ class AppTest(unittest.TestCase):
         self.assertEqual(out, "t<p>&lt;b&gt;</p>")
 
     def test_paystack_webhook(self):
-        import os
         key = secrets.token_hex(16)
         os.environ["PAYSTACK_SECRET_KEY"] = key
         self.addCleanup(os.environ.pop, "PAYSTACK_SECRET_KEY")
@@ -195,6 +199,30 @@ class AppTest(unittest.TestCase):
         other = self.client()
         self.post(other, "/backoffice/login", form)  # the same code cannot be reused
         self.assertEqual(other.get("/backoffice/").status_code, 302)
+
+    def test_first_admin_enrolment(self):
+        pw = secrets.token_urlsafe(16)
+        os.environ.update(ADMIN_EMAIL="Boss@x.test", ADMIN_PASSWORD=pw)
+        self.addCleanup(os.environ.pop, "ADMIN_EMAIL")
+        self.addCleanup(os.environ.pop, "ADMIN_PASSWORD")
+        c = self.client()
+        r = self.post(c, "/backoffice/login", {"email": "boss@x.test", "password": pw, "code": "000000"})
+        self.assertIn("/enrol", r.location)
+        with c.session_transaction() as s:
+            secret = s["enrol"][1]
+        self.post(c, "/backoffice/enrol", {"code": totp_at(secret, int(time.time() // 30))})
+        with self.app.test_request_context():
+            self.assertEqual(one("SELECT COUNT(*) FROM admins")[0], 1)
+        again = self.post(self.client(), "/backoffice/login", {"email": "boss@x.test", "password": pw, "code": "0"})
+        self.assertEqual(again.status_code, 200)
+
+    def test_search_and_team_pages(self):
+        c = self.firm("a@x.test")
+        self.upload(c, make_pdf(), "Okafor lease.pdf")
+        self.assertIn("Okafor lease", c.get("/app?q=OKAFOR").get_data(as_text=True))
+        self.assertIn("No documents yet", c.get("/app?q=zzz").get_data(as_text=True))
+        self.assertEqual(c.get("/team").status_code, 200)
+        self.assertEqual(c.get("/billing").status_code, 200)
 
     def test_expired_firm_can_still_download(self):
         c = self.firm("a@x.test")

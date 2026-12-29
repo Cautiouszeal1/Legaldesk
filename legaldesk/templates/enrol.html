@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<form method="post" class="card narrow">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <h2>Set up your authenticator</h2>
+  <p>In Google Authenticator (or similar) choose <b>Enter a setup key</b>, time-based, and type this key:</p>
+  <input readonly value="{{ secret }}">
+  <label>6-digit code it shows<input name="code" inputmode="numeric" pattern="[0-9]{6}" required></label>
+  <button class="btn">Finish setup</button>
+</form>
+{% endblock %}

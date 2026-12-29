@@ -15,6 +15,10 @@ from pathlib import Path
 from cryptography.fernet import Fernet
 from flask import abort, current_app, g, redirect, request, session, url_for
 
+from . import pg
+
+IntegrityError = (sqlite3.IntegrityError, pg.IntegrityError)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS firms(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   suspended INTEGER NOT NULL DEFAULT 0, paid_until REAL NOT NULL DEFAULT 0,
@@ -42,6 +46,7 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, firm_id INTEGER, actor 
   action TEXT NOT NULL, detail TEXT NOT NULL, ip TEXT NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS attempts(key TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS blobs(key TEXT PRIMARY KEY, data BLOB NOT NULL);
 INSERT OR IGNORE INTO settings VALUES('price_minor','500'),('currency','USD'),('period_days','30');
 """
 
@@ -54,12 +59,43 @@ def _persisted(path: Path, make) -> bytes:
     return path.read_bytes()
 
 
+def _postgres_schema() -> str:
+    sql = (SCHEMA.replace("INTEGER PRIMARY KEY", "BIGSERIAL PRIMARY KEY").replace(" REAL ", " DOUBLE PRECISION ")
+           .replace(" COLLATE NOCASE", "").replace(" BLOB ", " BYTEA ")
+           .replace("INSERT OR IGNORE INTO settings VALUES('price_minor','500'),('currency','USD'),('period_days','30');",
+                    "INSERT INTO settings VALUES('price_minor','500'),('currency','USD'),('period_days','30')"
+                    " ON CONFLICT DO NOTHING;"))
+    return "SELECT pg_advisory_xact_lock(727274);" + sql  # safe when several instances start at once
+
+
+def _file_key(value: str) -> bytes:
+    """Accept a Fernet key, or derive one from any long random string."""
+    try:
+        Fernet(value.encode())
+        return value.encode()
+    except ValueError:
+        return base64.urlsafe_b64encode(hashlib.sha256(value.encode()).digest())
+
+
 def init_storage(app):
+    url = app.config.get("DATABASE_URL")
+    if url:  # serverless hosting: nothing may depend on the local disk
+        secret, key = os.environ.get("SECRET_KEY", ""), os.environ.get("FILE_KEY", "")
+        if len(secret) < 32 or len(key) < 32:
+            raise RuntimeError("Set SECRET_KEY and FILE_KEY to random strings of at least 32 characters.")
+        app.config["SECRET_KEY"], app.config["FERNET"] = secret, Fernet(_file_key(key))
+        con = pg.Connection(url)
+        try:
+            con.executescript(_postgres_schema())
+        finally:
+            con.close()
+        return
     data = Path(app.config["DATA_DIR"])
     (data / "blobs").mkdir(parents=True, exist_ok=True)
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or _persisted(
         data / "session.key", lambda: secrets.token_bytes(32))
-    key = os.environ.get("FILE_KEY", "").encode() or _persisted(data / "file.key", Fernet.generate_key)
+    key = os.environ.get("FILE_KEY", "")
+    key = _file_key(key) if key else _persisted(data / "file.key", Fernet.generate_key)
     app.config["FERNET"] = Fernet(key)
     con = sqlite3.connect(data / "app.db")
     con.execute("PRAGMA journal_mode=WAL")
@@ -67,12 +103,15 @@ def init_storage(app):
     con.close()
 
 
-def db() -> sqlite3.Connection:
+def db():
     if "db" not in g:
-        g.db = sqlite3.connect(Path(current_app.config["DATA_DIR"]) / "app.db", timeout=15,
-                               isolation_level=None)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys=ON")
+        if current_app.config.get("DATABASE_URL"):
+            g.db = pg.Connection(current_app.config["DATABASE_URL"])
+        else:
+            g.db = sqlite3.connect(Path(current_app.config["DATA_DIR"]) / "app.db", timeout=15,
+                                   isolation_level=None)
+            g.db.row_factory = sqlite3.Row
+            g.db.execute("PRAGMA foreign_keys=ON")
     return g.db
 
 
@@ -94,13 +133,19 @@ def setting(key):
 
 def put_blob(data: bytes) -> str:
     key = secrets.token_hex(20)
-    (Path(current_app.config["DATA_DIR"]) / "blobs" / key).write_bytes(
-        current_app.config["FERNET"].encrypt(data))
+    sealed = current_app.config["FERNET"].encrypt(data)
+    if current_app.config.get("DATABASE_URL"):
+        run("INSERT INTO blobs(key,data) VALUES(?,?)", key, sealed)
+    else:
+        (Path(current_app.config["DATA_DIR"]) / "blobs" / key).write_bytes(sealed)
     return key
 
 
 def get_blob(key: str) -> bytes:
-    raw = (Path(current_app.config["DATA_DIR"]) / "blobs" / key).read_bytes()
+    if current_app.config.get("DATABASE_URL"):
+        raw = one("SELECT data FROM blobs WHERE key=?", key)["data"]
+    else:
+        raw = (Path(current_app.config["DATA_DIR"]) / "blobs" / key).read_bytes()
     return current_app.config["FERNET"].decrypt(raw)
 
 

@@ -13,7 +13,8 @@ def create_app(data_dir=None):
     production = os.environ.get("PRODUCTION") == "1"
     app.config.update(
         DATA_DIR=data_dir or os.environ.get("DATA_DIR") or os.path.abspath("data"),
-        MAX_CONTENT_LENGTH=30 * 1024 * 1024, MAX_FORM_MEMORY_SIZE=10 * 1024 * 1024,
+        DATABASE_URL=os.environ.get("DATABASE_URL", ""),
+        MAX_CONTENT_LENGTH=int(os.environ.get("MAX_UPLOAD_MB", "30")) * 1024 * 1024, MAX_FORM_MEMORY_SIZE=10 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=production,
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
     if production:  # behind one HTTPS reverse proxy
@@ -55,7 +56,7 @@ def create_app(data_dir=None):
 
     @app.errorhandler(HTTPException)
     def error(e):
-        message = "That file is too large (30 MB maximum)." if e.code == 413 else e.description
+        message = f"That file is too large ({app.config['MAX_CONTENT_LENGTH'] // 1048576} MB maximum)." if e.code == 413 else e.description
         if request.is_json:
             return jsonify(error=message), e.code
         g.setdefault("user", None)

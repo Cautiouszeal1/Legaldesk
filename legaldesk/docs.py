@@ -1,17 +1,14 @@
 """Matters, documents, PDF studio, legal opinion editor, versions and AI."""
-import io
-import json
 import os
 import re
-import sqlite3
 import time
 from datetime import date
 
 import requests
-from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, Response, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 from . import convert as cv
-from .core import all_, audit, get_blob, login_required, one, put_blob, run, sanitize, throttle
+from .core import IntegrityError, all_, audit, get_blob, login_required, one, put_blob, run, sanitize, throttle
 
 bp = Blueprint("docs", __name__)
 
@@ -29,6 +26,14 @@ OPINION_TEMPLATES = {
 <p>Yours faithfully,</p><p>[Name]</p>""",
     "Blank": "<p><br></p>",
 }
+
+
+def _stream(data: bytes, mimetype, filename=None):
+    """Send in chunks: serverless hosts limit the size of unstreamed responses."""
+    r = Response((data[i:i + 65536] for i in range(0, len(data), 65536)), mimetype=mimetype)
+    if filename:
+        r.headers.set("Content-Disposition", "attachment", filename=filename)
+    return r
 
 
 def _doc(doc_id, kind=None):
@@ -57,7 +62,7 @@ def _add_version(doc_id, data: bytes, note, base=None):
     try:
         run("INSERT INTO versions(document_id,n,blob,note,user_name,created) VALUES(?,?,?,?,?,?)",
             doc_id, current + 1, put_blob(data), note[:120], g.user["name"], time.time())
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         abort(409, "Someone else saved at the same moment. Reload and try again.")
     run("UPDATE documents SET updated=? WHERE id=?", time.time(), doc_id)
     return current + 1
@@ -65,7 +70,7 @@ def _add_version(doc_id, data: bytes, note, base=None):
 
 def _create(title, kind, data, note, matter_id=None):
     title = (title or "Untitled").strip()[:150] or "Untitled"
-    doc_id = run("INSERT INTO documents(firm_id,matter_id,title,kind,updated) VALUES(?,?,?,?,?)",
+    doc_id = run("INSERT INTO documents(firm_id,matter_id,title,kind,updated) VALUES(?,?,?,?,?) RETURNING id",
                  g.firm["id"], matter_id, title, kind, time.time()).lastrowid
     _add_version(doc_id, data, note)
     audit("document created", f"{doc_id}: {title}")
@@ -92,7 +97,7 @@ def dashboard():
     sql, args = ("SELECT d.*, m.name matter FROM documents d LEFT JOIN matters m ON m.id=d.matter_id"
                  " WHERE d.firm_id=? AND d.deleted=0"), [g.firm["id"]]
     if q:
-        sql += " AND instr(lower(d.title), lower(?))>0"
+        sql += " AND replace(lower(d.title), lower(?), '') <> lower(d.title)"
         args.append(q)
     if matter:
         sql += " AND d.matter_id=?"
@@ -192,7 +197,9 @@ def download(doc_id, fmt):
         abort(503, str(e))
     audit("downloaded", f"{doc_id} as {fmt}")
     name = re.sub(r"[^\w .-]", "", d["title"]) or "document"
-    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"{name}.{fmt}")
+    mime = "application/pdf" if fmt == "pdf" else \
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return _stream(data, mime, f"{name}.{fmt}")
 
 
 @bp.get("/documents/<int:doc_id>/history")
@@ -239,7 +246,7 @@ def pdf(doc_id):
 @login_required()
 def pdf_file(doc_id):
     _doc(doc_id, "pdf")
-    return send_file(io.BytesIO(get_blob(_latest(doc_id)["blob"])), mimetype="application/pdf")
+    return _stream(get_blob(_latest(doc_id)["blob"]), "application/pdf")
 
 
 @bp.post("/pdf/<int:doc_id>/save")

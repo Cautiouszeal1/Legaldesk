@@ -2,11 +2,15 @@
 import secrets
 import time
 
+import base64
+import hmac
+import os
+
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from .core import all_, audit, one, run, setting, throttle, totp_step
-from .site import DUMMY_HASH
+from .site import DUMMY_HASH, extend
 
 bp = Blueprint("admin", __name__)
 
@@ -17,12 +21,47 @@ def _admin():
     return one("SELECT * FROM admins WHERE id=?", session.get("aid"))
 
 
+def _first_setup(email, password):
+    """Before any admin exists, ADMIN_EMAIL + ADMIN_PASSWORD from the host settings start enrolment."""
+    want_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    want_password = os.environ.get("ADMIN_PASSWORD", "")
+    if not want_email or len(want_password) < 12 or one("SELECT 1 FROM admins"):
+        return False
+    return (hmac.compare_digest(email.encode(), want_email.encode())
+            & hmac.compare_digest(password.encode(), want_password.encode()))
+
+
+@bp.route("/enrol", methods=["GET", "POST"])
+def enrol():
+    pending = session.get("enrol")
+    if not pending or time.time() - pending[2] > 600 or one("SELECT 1 FROM admins"):
+        return redirect(url_for("admin.login"))
+    email, secret, _ = pending
+    if request.method == "POST":
+        throttle(f"enrol:{request.remote_addr}", 6)
+        step = totp_step(secret, request.form.get("code", ""), 0)
+        if step:
+            run("INSERT INTO admins(email,pw,totp,last_step) VALUES(?,?,?,?)", email,
+                generate_password_hash(os.environ["ADMIN_PASSWORD"]), secret, step)
+            session.clear()
+            audit("admin enrolled", actor=email)
+            flash("Back office set up. Wait for a new code, then sign in. You can now remove ADMIN_PASSWORD.")
+            return redirect(url_for("admin.login"))
+        flash("That code did not match. Try the current one.")
+    return render_template("enrol.html", secret=secret)
+
+
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         throttle(f"admin:{request.remote_addr}", 6)
-        a = one("SELECT * FROM admins WHERE email=?", request.form.get("email", "").strip())
-        ok = check_password_hash(a["pw"] if a else DUMMY_HASH, request.form.get("password", ""))
+        email, password = request.form.get("email", "").strip().lower(), request.form.get("password", "")
+        if _first_setup(email, password):
+            session.clear()
+            session["enrol"] = [email, base64.b32encode(secrets.token_bytes(20)).decode(), time.time()]
+            return redirect(url_for("admin.enrol"))
+        a = one("SELECT * FROM admins WHERE lower(email)=?", email)
+        ok = check_password_hash(a["pw"] if a else DUMMY_HASH, password)
         step = totp_step(a["totp"], request.form.get("code", ""), a["last_step"]) if a and ok else None
         if step:
             run("UPDATE admins SET last_step=? WHERE id=?", step, a["id"])
@@ -65,7 +104,7 @@ def index():
                 run("INSERT INTO payments(firm_id,reference,amount,currency,days,status,method,created,paid_at)"
                     " VALUES(?,?,?,?,?,'success',?,?,?)", fid, "man_" + secrets.token_hex(10), amount,
                     setting("currency"), days, "manual" if amount else "complimentary", time.time(), time.time())
-                run("UPDATE firms SET paid_until=MAX(paid_until,?)+? WHERE id=?", time.time(), days * 86400, fid)
+                extend(fid, days)
                 audit("activated by admin", "paid offline" if amount else "free", firm_id=fid, actor=admin["email"])
         else:
             abort(400)

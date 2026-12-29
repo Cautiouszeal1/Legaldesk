@@ -55,8 +55,8 @@ def signup():
         except ValueError as e:
             flash(str(e))
         else:
-            fid = run("INSERT INTO firms(name,created) VALUES(?,?)", firm, time.time()).lastrowid
-            uid = run("INSERT INTO users(firm_id,name,email,pw,role) VALUES(?,?,?,?, 'owner')",
+            fid = run("INSERT INTO firms(name,created) VALUES(?,?) RETURNING id", firm, time.time()).lastrowid
+            uid = run("INSERT INTO users(firm_id,name,email,pw,role) VALUES(?,?,?,?, 'owner') RETURNING id",
                       fid, name, email, pw).lastrowid
             _sign_in(uid)
             audit("signup", firm, firm_id=fid, actor=email)
@@ -135,7 +135,7 @@ def invite(token):
         except ValueError as e:
             flash(str(e))
         else:
-            uid = run("INSERT INTO users(firm_id,name,email,pw,role) VALUES(?,?,?,?, 'member')",
+            uid = run("INSERT INTO users(firm_id,name,email,pw,role) VALUES(?,?,?,?, 'member') RETURNING id",
                       inv["firm_id"], name, inv["email"], pw).lastrowid
             run("DELETE FROM invites WHERE token_hash=?", digest)
             _sign_in(uid)
@@ -154,21 +154,28 @@ def _paystack(method, path, **kw):
     return body["data"]
 
 
+def extend(firm_id, days):
+    now = time.time()
+    run("UPDATE firms SET paid_until=(CASE WHEN paid_until>? THEN paid_until ELSE ? END)+? WHERE id=?",
+        now, now, days * 86400, firm_id)
+
+
 def activate(reference, amount, currency):
     """Mark a pending payment successful exactly once and extend the subscription."""
     con = db()
-    con.execute("BEGIN IMMEDIATE")
+    con.execute("BEGIN")
     try:
-        p = one("SELECT * FROM payments WHERE reference=? AND status='pending'", reference)
-        ok = bool(p) and int(amount) >= p["amount"] and currency == p["currency"]
-        if ok:
-            run("UPDATE payments SET status='success', paid_at=? WHERE id=?", time.time(), p["id"])
-            run("UPDATE firms SET paid_until=MAX(paid_until,?)+? WHERE id=?",
-                time.time(), p["days"] * 86400, p["firm_id"])
+        # A single conditional UPDATE claims the payment, so repeat notifications cannot credit twice.
+        p = one("UPDATE payments SET status='success', paid_at=? WHERE reference=? AND status='pending'"
+                " AND amount<=? AND currency=? RETURNING firm_id, days",
+                time.time(), reference, int(amount), currency)
+        if p:
+            extend(p["firm_id"], p["days"])
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")
         raise
+    ok = bool(p)
     if ok:
         audit("payment received", reference, firm_id=p["firm_id"])
     return ok

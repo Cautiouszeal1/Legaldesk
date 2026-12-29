@@ -13,7 +13,7 @@ from legaldesk.core import run
 def main():
     if len(sys.argv) != 3 or sys.argv[1] != "create-admin" or "@" not in sys.argv[2]:
         sys.exit("Usage: python manage.py create-admin you@example.com")
-    email = sys.argv[2]
+    email = sys.argv[2].strip().lower()
     password = getpass.getpass("Choose a password (12+ characters): ")
     if len(password) < 12 or password != getpass.getpass("Repeat it: "):
         sys.exit("Passwords must match and have at least 12 characters.")
