@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<form method="post" class="card narrow">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <h2>{{ {'signup':'Create your firm workspace','login':'Sign in','invite':'Join your firm','admin':'Owner back office'}[mode] }}</h2>
+  {% if mode == 'signup' %}<label>Firm or business name<input name="firm" required maxlength="100"></label>{% endif %}
+  {% if mode in ('signup','invite') %}<label>Your name<input name="name" required maxlength="80"></label>{% endif %}
+  {% if mode == 'invite' %}<p class="muted">{{ email }}</p>
+  {% else %}<label>Email<input type="email" name="email" required autocomplete="username"></label>{% endif %}
+  <label>Password<input type="password" name="password" required autocomplete="{{ 'current-password' if mode in ('login','admin') else 'new-password' }}" {% if mode in ('signup','invite') %}minlength="10"{% endif %}></label>
+  {% if mode == 'admin' %}<label>6-digit authenticator code<input name="code" inputmode="numeric" pattern="[0-9]{6}" required autocomplete="one-time-code"></label>{% endif %}
+  <button class="btn">{{ 'Create account' if mode in ('signup','invite') else 'Sign in' }}</button>
+</form>
+{% endblock %}

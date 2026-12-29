@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="titlebar"><h2>Owner back office</h2>
+<form method="post" action="{{ url_for('admin.logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{{ admin['email'] }} <button class="link">Sign out</button></form></div>
+<div class="grid four">
+  {% for k, v in stats.items() %}<div class="card stat"><small>{{ k }}</small><strong>{{ v }}</strong></div>{% endfor %}
+  <div class="card stat"><small>Revenue</small>{% for r in revenue %}<strong>{{ r['currency'] }} {{ '{:,.2f}'.format(r['total']) }}</strong>{% else %}<strong>0</strong>{% endfor %}</div>
+</div>
+<form method="post" class="card search"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="price">
+  <label>Price <input name="price" type="number" step="0.01" min="1" value="{{ price }}"></label>
+  <label>Currency <select name="currency">{% for c in ['USD','NGN','GHS','KES','ZAR'] %}<option {% if c==currency %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+  <label>Days <input name="days" type="number" min="1" value="{{ days }}"></label><button class="btn">Save price</button></form>
+<h3>Businesses</h3>
+<table class="list"><tr><th>Business</th><th>Owner</th><th>Users</th><th>Docs</th><th>Status</th><th>Actions</th></tr>
+{% for f in firms %}<tr><td>{{ f['name'] }}</td><td>{{ f['owner'] }}</td><td>{{ f['users'] }}</td><td>{{ f['docs'] }}</td>
+<td>{% if f['suspended'] %}<span class="pill bad">Suspended</span>{% elif f['paid_until']>now %}<span class="pill ok">Active</span> to {{ f['paid_until']|when }}{% else %}<span class="pill">Unpaid</span>{% endif %}</td>
+<td class="actions">
+  <form method="post" data-confirm="Record a payment received offline and activate?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="firm_id" value="{{ f['id'] }}"><input type="hidden" name="action" value="activate"><input type="hidden" name="paid" value="1"><button class="link">Mark paid</button></form>
+  <form method="post" data-confirm="Give this business a free period?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="firm_id" value="{{ f['id'] }}"><input type="hidden" name="action" value="activate"><button class="link">Free period</button></form>
+  <form method="post" data-confirm="Change suspension for this business?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="firm_id" value="{{ f['id'] }}"><input type="hidden" name="action" value="suspend"><button class="link">{{ 'Unsuspend' if f['suspended'] else 'Suspend' }}</button></form>
+</td></tr>{% endfor %}</table>
+<h3>Payments</h3>
+<table class="list">{% for p in payments %}<tr><td>{{ p['created']|when }}</td><td>{{ p['firm'] }}</td><td>{{ p['currency'] }} {{ '%.2f'|format(p['amount']/100) }}</td><td>{{ p['method'] }}</td><td>{{ p['status'] }}</td><td>{{ p['reference'] }}</td></tr>{% endfor %}</table>
+<h3>Activity</h3>
+<table class="list">{% for e in log %}<tr><td>{{ e['at']|when }}</td><td>{{ e['actor'] }}</td><td>{{ e['action'] }}</td><td>{{ e['detail'] }}</td></tr>{% endfor %}</table>
+<p class="muted">The back office does not open client documents.</p>
+{% endblock %}

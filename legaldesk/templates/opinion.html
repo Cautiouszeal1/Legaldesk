@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="titlebar">
+  <form method="post" action="{{ url_for('docs.rename', doc_id=doc['id']) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input name="title" value="{{ doc['title'] }}"><button class="link">Rename</button></form>
+  <span><a href="{{ url_for('docs.history', doc_id=doc['id']) }}">History and redline</a> <a href="{{ url_for('docs.download', doc_id=doc['id'], fmt='docx') }}">Word</a> <a href="{{ url_for('docs.download', doc_id=doc['id'], fmt='pdf') }}">PDF</a></span>
+</div>
+<div class="toolbar" id="ribbon">
+  <select id="block"><option value="p">Paragraph</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="blockquote">Quotation</option></select>
+  <button data-cmd="bold"><b>B</b></button><button data-cmd="italic"><i>I</i></button><button data-cmd="underline"><u>U</u></button>
+  <button data-cmd="insertOrderedList">1. List</button><button data-cmd="insertUnorderedList">• List</button>
+  <button data-cmd="justifyLeft">Left</button><button data-cmd="justifyCenter">Centre</button><button data-cmd="justifyRight">Right</button><button data-cmd="justifyFull">Justify</button>
+  <button id="table">Table</button><button data-cmd="undo">Undo</button><button data-cmd="redo">Redo</button>
+  <button id="save" class="btn">Save</button><span id="status" role="status"></span><span id="words" class="muted"></span>
+</div>
+<div class="studio">
+  <div id="editor" class="paper" contenteditable="true" spellcheck="true" data-doc="{{ doc['id'] }}" data-version="{{ version }}">{{ body|safe }}</div>
+  <aside class="card">
+    <h3>AI assistant</h3>
+    {% if ai_on %}
+    <p class="muted">Select text, choose a task, then review before applying. The selected text is sent to Anthropic. Verify every legal point.</p>
+    <select id="task"><option value="improve">Improve drafting</option><option value="summarise">Summarise for client</option><option value="review">Find gaps and risks</option><option value="translate">Translate</option><option value="custom">Custom instruction</option></select>
+    <input id="instruction" placeholder="Instruction or target language" maxlength="500">
+    <button id="ask" class="btn">Ask</button>
+    <pre id="result" hidden></pre>
+    <div id="decide" hidden><button id="apply" class="btn">Replace selection</button> <button id="reject" class="btn ghost">Reject</button></div>
+    {% else %}<p class="muted">AI is off. The firm owner can switch it on under Team, once the server has an Anthropic API key.</p>{% endif %}
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='opinion.js') }}" defer></script>{% endblock %}

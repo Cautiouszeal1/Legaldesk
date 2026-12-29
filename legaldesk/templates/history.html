@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<p><a href="{{ back }}">← Back to document</a></p>
+<h2>History: {{ doc['title'] }}</h2>
+<form class="search">
+  <label>From <select name="a">{% for v in versions %}<option value="{{ v['n'] }}" {% if v['n']==a %}selected{% endif %}>v{{ v['n'] }}</option>{% endfor %}</select></label>
+  <label>To <select name="b">{% for v in versions %}<option value="{{ v['n'] }}" {% if v['n']==b %}selected{% endif %}>v{{ v['n'] }}</option>{% endfor %}</select></label>
+  <button class="btn">Compare</button>
+</form>
+{% if diff is not none %}<div class="paper redline">{{ diff|safe }}</div>{% endif %}
+<table class="list"><tr><th>Version</th><th>Change</th><th>By</th><th>When</th><th></th></tr>
+{% for v in versions %}<tr><td>v{{ v['n'] }}</td><td>{{ v['note'] }}</td><td>{{ v['user_name'] }}</td><td>{{ v['created']|when }}</td>
+<td class="actions"><a href="{{ url_for('docs.download', doc_id=doc['id'], fmt='pdf' if doc['kind']=='pdf' else 'docx', v=v['n']) }}">Download</a>
+{% if not loop.first %}<form method="post" action="{{ url_for('docs.restore', doc_id=doc['id'], n=v['n']) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Restore</button></form>{% endif %}</td></tr>{% endfor %}
+</table>
+{% endblock %}

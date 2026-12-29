@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="card narrow">
+  <h2>Billing</h2>
+  <p>{% if active %}<span class="pill ok">Active</span> until {{ g.firm['paid_until']|when }}{% else %}<span class="pill">Not active</span>{% endif %}</p>
+  <p class="price">{{ price }} <small>for {{ days }} days</small></p>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn" {% if not configured %}disabled{% endif %}>Pay with Paystack</button></form>
+  {% if not configured %}<p class="muted">Online payment is not set up yet. Contact us to activate your account.</p>{% endif %}
+  <p class="muted">You can still download your documents after a period ends.</p>
+</div>
+{% if history %}<table class="list"><tr><th>Date</th><th>Amount</th><th>Method</th><th>Status</th></tr>
+{% for p in history %}<tr><td>{{ p['created']|when }}</td><td>{{ p['currency'] }} {{ '%.2f'|format(p['amount']/100) }}</td><td>{{ p['method'] }}</td><td>{{ p['status'] }}</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

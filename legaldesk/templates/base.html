@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf" content="{{ csrf_token() }}">
+<title>{% block title %}LegalDesk{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="{{ url_for('site.home') }}">Legal<span>Desk</span></a>
+  <nav>
+  {% if g.user %}
+    <a href="{{ url_for('docs.dashboard') }}">Documents</a>
+    <a href="{{ url_for('site.team') }}">Team</a>
+    <a href="{{ url_for('site.billing') }}">Billing</a>
+    <form method="post" action="{{ url_for('site.logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Sign out</button></form>
+  {% elif request.blueprint != 'admin' %}
+    <a href="{{ url_for('site.login') }}">Sign in</a>
+    <a class="btn" href="{{ url_for('site.signup') }}">Get started</a>
+  {% endif %}
+  </nav>
+</header>
+<main>
+  {% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
+  {% block body %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+<script src="{{ url_for('static', filename='common.js') }}"></script>
+</body>
+</html>

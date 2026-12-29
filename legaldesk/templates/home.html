@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="hero">
+  <p class="eyebrow">For law firms and legal teams</p>
+  <h1>Edit PDFs and legal opinions in one private workspace</h1>
+  <p class="sub">Import a PDF or Word file, mark it up, redact it properly, draft your opinion, compare versions and export.</p>
+  <a class="btn big" href="{{ url_for('site.signup') }}">Start for {{ price }}</a>
+  <p class="muted">{{ price }} for {{ days }} days. No automatic renewal.</p>
+</section>
+<section class="grid">
+  <div class="card"><h3>PDF studio</h3><p>Text, highlights, signatures, stamps, page reorder and rotate, merge, split, watermark and Bates numbering.</p></div>
+  <div class="card"><h3>True redaction</h3><p>Redacted pages are flattened to images, so hidden text cannot be copied out.</p></div>
+  <div class="card"><h3>Legal opinions</h3><p>Templates, Word and PDF import, formatted editing, Word and PDF export.</p></div>
+  <div class="card"><h3>Redline compare</h3><p>See what changed between any two versions, and restore earlier ones.</p></div>
+  <div class="card"><h3>Matters and team</h3><p>Organise by client matter, invite colleagues, review the activity log.</p></div>
+  <div class="card"><h3>Protected files</h3><p>Documents are encrypted on disk and visible only to your firm's users through the app.</p></div>
+</section>
+{% endblock %}
